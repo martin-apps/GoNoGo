@@ -66,7 +66,7 @@ footer button{background:#2c2c2e;border-radius:12px;padding:0 16px}
 <div id="res" hidden>
   <div id="verdict"></div><div id="sub"></div><div id="pname"></div>
   <div id="list"></div><div id="minor"></div>
-  <div id="ocrBox" hidden><p>Pas grave : prenez en photo la liste des ingrédients au dos du paquet, l'appli la lit elle-même.</p><label class="big ocr">Photographier les ingrédients<input id="ingPhoto" type="file" accept="image/*" capture="environment" hidden></label><div id="ocrMsg"></div></div>
+  <div id="ocrBox" hidden><p id="ocrIntro">Pas grave : prenez en photo la liste des ingrédients au dos du paquet, l'appli la lit elle-même.</p><label class="big ocr">Photographier les ingrédients<input id="ingPhoto" type="file" accept="image/*" capture="environment" hidden></label><div id="ocrMsg"></div></div>
   <details id="ocrText" hidden><summary>Texte lu sur la photo</summary><p></p></details>
   <div id="next"><button class="big" id="again" type="button">Scanner un autre produit</button></div>
 </div>
@@ -132,15 +132,21 @@ document.querySelector(`input[value=${mode}]`).checked=true;
 const look=t=>{let k=t.replace(/^[a-z]{2}:/,'').toLowerCase();if(A[k])return[k,A[k]];const b=k.replace(/(i{1,3}|iv|v|vi)$/,'');if(A[b])return[k,A[b]];const c=k.replace(/[a-z]+$/,'').replace(/^e/,'e');return A[c]?[k,A[c]]:[k,null]};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-let busy=false,stream=null,loopId=0;
+let busy=false,stream=null,loopId=0,lastCode='',lastName='';
+// Mémoire des produits analysés par photo, sur ce téléphone
+const memGet=()=>{try{return JSON.parse(localStorage.getItem('gonogo-memo')||'{}')}catch(e){return {}}};
+const memSet=m=>{try{localStorage.setItem('gonogo-memo',JSON.stringify(m));return true}catch(e){return false}};
+function showRetake(){$('ocrBox').hidden=false;$('ocrIntro').textContent="Mauvaise lecture, ou recette changée ? Reprenez la photo pour mettre à jour.";}
 async function check(code){
-  code=String(code).replace(/\D/g,'');if(code.length<8||busy)return;busy=true;stopCam();
+  code=String(code).replace(/\D/g,'');if(code.length<8||busy)return;busy=true;stopCam();lastCode=code;lastName='';
+  const mem=memGet()[code];
+  if(mem){judge(mem.keys,mem.name||"D'après votre photo des ingrédients",`Résultat mémorisé de votre photo du ${new Date(mem.t).toLocaleDateString('fr-FR')}.`);showRetake();return}
   show('wait','…','Recherche du produit','',[],'');
   try{
     const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_fr,brands,additives_tags,ingredients_text,ingredients_text_fr`);
     const j=await r.json();const p=j.product;
     if(!j.status||!p){show('nd','?','Produit inconnu',`Code ${code} absent de la base Open Food Facts.`,[],'');return}
-    const name=[p.product_name_fr||p.product_name,p.brands].filter(Boolean).join(' · ');
+    const name=[p.product_name_fr||p.product_name,p.brands].filter(Boolean).join(' · ');lastName=name;
     const hasIng=(p.ingredients_text_fr||p.ingredients_text||'').trim().length>0;
     const tags=p.additives_tags||[];
     if(!hasIng&&!tags.length){show('nd','?','Ingrédients non renseignés',name,[],'La liste d\'ingrédients manque dans la base : impossible de juger.');return}
@@ -179,12 +185,14 @@ $('ingPhoto').onchange=async e=>{
     const text=(data.text||'').trim();
     if(text.length<15){msg.textContent="Je n'arrive pas à lire le texte. Reprenez la photo plus près, bien nette, sans reflet.";return}
     const keys=parseIng(text);
-    judge(keys,"D'après la photo des ingrédients","Lecture automatique : en cas de doute, vérifiez sur l'emballage.");
+    let note="Lecture automatique : en cas de doute, vérifiez sur l'emballage.";
+    if(lastCode){const m=memGet();m[lastCode]={keys,t:Date.now(),name:lastName};if(memSet(m))note+=" Résultat mémorisé : la prochaine fois, scanner suffira."}
+    judge(keys,lastName||"D'après la photo des ingrédients",note);
     const d=$('ocrText');d.hidden=false;d.open=false;d.querySelector('p').textContent=text;
   }catch(x){msg.textContent="Le lecteur de texte n'a pas pu se charger. Vérifiez la connexion et réessayez."}
 };
 function show(cls,v,sub,name,found,minor){
-  $('ocrBox').hidden=cls!=='nd';$('ocrMsg').textContent='';$('ocrText').hidden=true;
+  $('ocrBox').hidden=cls!=='nd';$('ocrIntro').textContent="Pas grave : prenez en photo la liste des ingrédients au dos du paquet, l'appli la lit elle-même.";$('ocrMsg').textContent='';$('ocrText').hidden=true;
   const R=$('res');R.className=cls;R.hidden=false;$('verdict').textContent=v;$('sub').textContent=sub;$('pname').textContent=name||'';$('minor').textContent=minor||'';
   $('list').innerHTML=found.map(([k,[lvl,n,why,src]])=>`<button class="add" type="button"><b>${esc('E'+k.slice(1))} · ${esc(n)}</b><small>${lvl===2?'À éviter absolument':'À éviter'} · toucher pour en savoir plus</small><div hidden><p>${esc(why)}</p><div class="src">Source : ${esc(src)}</div></div></button>`).join('');
   $('next').hidden=cls==='wait';

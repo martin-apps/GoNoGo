@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111">
+<title>Feu vert additifs</title>
+<style>
+/* Un seul écran : caméra, puis verdict plein écran vert / rouge / gris */
+:root{--ok:#0f9d58;--ko:#d93025;--nd:#5f6368;--ink:#fff;--bg:#111;--panel:#1d1d1f}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+#app{height:100%;display:grid;grid-template-rows:auto 1fr auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(10px + env(safe-area-inset-top,0px)) 16px 10px}
+h1{font-size:20px;font-weight:700;letter-spacing:-.01em}
+#modeBtn{background:#2c2c2e;border-radius:999px;padding:8px 14px;font-size:14px}
+#cam{position:relative;overflow:hidden;background:#000}
+#cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#frame{position:absolute;left:10%;right:10%;top:35%;height:22%;border:3px solid #fff;border-radius:16px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35)}
+#hint{position:absolute;left:16px;right:16px;bottom:18px;text-align:center;font-size:16px;text-shadow:0 1px 3px #000}
+#start{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;padding:24px;background:#000}
+.big{background:#fff;color:#111;border-radius:16px;padding:18px 26px;font-size:20px;font-weight:700;min-height:56px}
+footer{padding:10px 16px calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:8px}
+footer input{flex:1;min-width:0;font-size:17px;padding:12px 14px;border-radius:12px;border:1px solid #444;background:var(--panel);color:#fff}
+footer button{background:#2c2c2e;border-radius:12px;padding:0 16px}
+#res{position:fixed;inset:0;display:flex;flex-direction:column;padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px));overflow:auto}
+#res.ok{background:var(--ok)}#res.ko{background:var(--ko)}#res.nd{background:var(--nd)}#res.mid{background:#ef8a00}#res.wait{background:#222}
+#verdict{font-size:clamp(64px,22vw,120px);font-weight:800;line-height:1;letter-spacing:-.03em;margin-top:4vh}
+#sub{font-size:22px;font-weight:600;margin-top:10px}
+#pname{font-size:17px;opacity:.92;margin-top:6px}
+#list{margin-top:22px;display:grid;gap:8px}
+.add{background:rgba(0,0,0,.22);border-radius:14px;padding:14px 16px;text-align:left;width:100%}
+.add b{font-size:18px}.add small{display:block;font-size:14px;opacity:.9;margin-top:2px}
+.add p{margin-top:10px;font-size:16px}
+.add .src{font-size:13px;opacity:.85;margin-top:6px}
+#minor{margin-top:16px;font-size:14px;opacity:.9}
+#next{margin-top:auto;padding-top:24px}
+#next .big{width:100%}
+#modeBox{position:fixed;inset:auto 0 0 0;background:var(--panel);border-radius:20px 20px 0 0;padding:20px 20px calc(24px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 40px rgba(0,0,0,.5)}
+#modeBox label{display:flex;gap:12px;align-items:flex-start;padding:12px 0;font-size:16px}
+#modeBox input{width:22px;height:22px;margin-top:2px;flex:none}
+#modeBox h2{font-size:18px;margin-bottom:6px}
+.close{margin-top:10px;width:100%;background:#3a3a3c;border-radius:12px;padding:14px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header><h1>Feu vert additifs</h1><button id="modeBtn" type="button">Réglage</button></header>
+  <div id="cam">
+    <video id="video" playsinline muted></video>
+    <div id="frame"></div>
+    <div id="hint">Visez le code-barres</div>
+    <div id="start"><button class="big" id="startBtn" type="button">Ouvrir la caméra</button><label class="big" style="background:#2c2c2e;color:#fff">Prendre le code-barres en photo<input id="photo" type="file" accept="image/*" capture="environment" hidden></label><div id="msg" style="font-size:15px;opacity:.8">Ou tapez le code-barres en bas.</div></div>
+  </div>
+  <footer><input id="code" inputmode="numeric" placeholder="Code-barres (ex. 3017620422003)" autocomplete="off"><button id="go" type="button">OK</button></footer>
+</div>
+
+<div id="res" hidden>
+  <div id="verdict"></div><div id="sub"></div><div id="pname"></div>
+  <div id="list"></div><div id="minor"></div>
+  <div id="next"><button class="big" id="again" type="button">Scanner un autre produit</button></div>
+</div>
+
+<div id="modeBox" hidden>
+  <h2>Quand afficher le rouge ?</h2>
+  <label><input type="radio" name="mode" value="all" checked><span><b>Dès qu'un additif est à éviter</b><br>Orange si l'E471 est le seul.</span></label>
+  <label><input type="radio" name="mode" value="strict"><span><b>Seulement pour les additifs à éviter absolument</b><br>Les autres additifs à éviter donnent de l'orange.</span></label>
+  <button class="close" id="closeMode" type="button">Fermer</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+{
+// Niveau 2 = à éviter absolument (interdit, ou classé cancérogène / mention obligatoire). Niveau 1 = à éviter (études inquiétantes, pas de consensus).
+const A = {
+ e171:[2,"Dioxyde de titane","Colorant blanc. Interdit dans l'alimentation en Europe depuis 2022 : l'EFSA ne peut pas exclure qu'il abîme l'ADN.","EFSA 2021"],
+ e249:[2,"Nitrite de potassium","Conservateur des charcuteries. Forme des nitrosamines ; l'ANSES confirme le lien avec le cancer colorectal.","ANSES 2022, CIRC"],
+ e250:[2,"Nitrite de sodium","Conservateur des charcuteries (jambon, lardons, saucisson). Forme des nitrosamines ; lien avec le cancer colorectal.","ANSES 2022, CIRC"],
+ e251:[2,"Nitrate de sodium","Se transforme en nitrite dans l'aliment et le corps, mêmes risques que les nitrites.","ANSES 2022"],
+ e252:[2,"Nitrate de potassium","Se transforme en nitrite, mêmes risques que les nitrites.","ANSES 2022"],
+ e320:[2,"BHA (butylhydroxyanisole)","Antioxydant. Classé cancérogène possible pour l'homme et suspecté perturbateur endocrinien.","CIRC groupe 2B"],
+ e150c:[2,"Caramel ammoniacal","Colorant brun. Peut contenir du 4-MEI, classé cancérogène possible.","CIRC groupe 2B (4-MEI)"],
+ e150d:[2,"Caramel au sulfite d'ammonium","Colorant des colas et sauces. Peut contenir du 4-MEI, classé cancérogène possible.","CIRC groupe 2B (4-MEI)"],
+ e951:[2,"Aspartame","Édulcorant. Classé cancérogène possible pour l'homme en 2023.","CIRC 2023, groupe 2B"],
+ e102:[2,"Tartrazine","Colorant jaune. Étiquette obligatoire en Europe : « peut avoir des effets indésirables sur l'activité et l'attention chez les enfants ».","Règlement UE 1333/2008"],
+ e104:[2,"Jaune de quinoléine","Colorant. Même mention obligatoire sur l'attention des enfants.","Règlement UE 1333/2008"],
+ e110:[2,"Jaune orangé S","Colorant. Même mention obligatoire sur l'attention des enfants.","Règlement UE 1333/2008"],
+ e122:[2,"Azorubine","Colorant rouge. Même mention obligatoire sur l'attention des enfants.","Règlement UE 1333/2008"],
+ e124:[2,"Ponceau 4R","Colorant rouge. Même mention obligatoire sur l'attention des enfants.","Règlement UE 1333/2008"],
+ e129:[2,"Rouge allura","Colorant rouge. Même mention obligatoire sur l'attention des enfants.","Règlement UE 1333/2008"],
+ e321:[1,"BHT (butylhydroxytoluène)","Antioxydant suspecté d'être perturbateur endocrinien.","ANSES, évaluation en cours"],
+ e407:[1,"Carraghénanes","Épaississant. Associé à plus de cancers et de maladies cardiovasculaires dans la cohorte française NutriNet-Santé ; inflammation intestinale chez l'animal.","NutriNet-Santé 2023-2024"],
+ e407a:[1,"Algues Eucheuma transformées","Proche des carraghénanes, mêmes réserves.","NutriNet-Santé"],
+ e466:[1,"Carboxyméthylcellulose","Émulsifiant. Altère le microbiote intestinal ; associé à plus de maladies cardiovasculaires dans NutriNet-Santé.","NutriNet-Santé 2023, Inserm"],
+ e433:[1,"Polysorbate 80","Émulsifiant. Altère le microbiote intestinal chez l'animal.","Inserm"],
+ e471:[1,"Mono- et diglycérides d'acides gras","Émulsifiant très courant. Associé à plus de cancers et de maladies cardiovasculaires dans NutriNet-Santé.","NutriNet-Santé 2023-2024"],
+ e472e:[1,"Esters diacétyltartriques","Émulsifiant. Associé à plus de maladies cardiovasculaires dans NutriNet-Santé.","NutriNet-Santé 2023"],
+ e950:[1,"Acésulfame K","Édulcorant. Associé à plus de cancers et de maladies cardiovasculaires dans NutriNet-Santé.","NutriNet-Santé 2022"],
+ e955:[1,"Sucralose","Édulcorant. Associé à plus de maladies cardiovasculaires ; un dérivé a montré une toxicité pour l'ADN en laboratoire.","NutriNet-Santé 2022, études 2023"],
+ e952:[1,"Cyclamate","Édulcorant interdit aux États-Unis ; dose journalière très basse en Europe.","EFSA"],
+ e954:[1,"Saccharine","Édulcorant ancien, effets sur le microbiote discutés.","Études microbiote"],
+ e220:[1,"Dioxyde de soufre","Sulfite. Peut déclencher asthme et réactions chez les personnes sensibles.","EFSA 2022"],
+ e221:[1,"Sulfite de sodium","Sulfite. Réactions chez les personnes sensibles.","EFSA 2022"],
+ e223:[1,"Disulfite de sodium","Sulfite. Réactions chez les personnes sensibles.","EFSA 2022"],
+ e224:[1,"Disulfite de potassium","Sulfite. Réactions chez les personnes sensibles.","EFSA 2022"],
+ e338:[1,"Acide phosphorique","Phosphate ajouté (colas). Les excès de phosphates sont liés à des risques rénaux et cardiovasculaires.","EFSA 2019"],
+ e339:[1,"Phosphates de sodium","Phosphate ajouté. Excès liés à des risques rénaux et cardiovasculaires.","EFSA 2019"],
+ e340:[1,"Phosphates de potassium","Phosphate ajouté. Excès liés à des risques rénaux et cardiovasculaires.","EFSA 2019"],
+ e341:[1,"Phosphates de calcium","Phosphate ajouté. Excès liés à des risques rénaux et cardiovasculaires.","EFSA 2019"],
+ e450:[1,"Diphosphates","Phosphate ajouté (charcuterie, levure chimique). Excès liés à des risques rénaux et cardiovasculaires.","EFSA 2019"],
+ e451:[1,"Triphosphates","Phosphate ajouté. Excès liés à des risques rénaux et cardiovasculaires.","EFSA 2019"],
+ e452:[1,"Polyphosphates","Phosphate ajouté. Excès liés à des risques rénaux et cardiovasculaires.","EFSA 2019"],
+ e520:[1,"Sulfate d'aluminium","Apport d'aluminium, toxique pour le système nerveux à forte dose.","EFSA"],
+ e521:[1,"Sulfate d'aluminium sodique","Apport d'aluminium.","EFSA"],
+ e523:[1,"Sulfate d'aluminium ammonique","Apport d'aluminium.","EFSA"],
+ e541:[1,"Phosphate d'aluminium sodique","Apport d'aluminium.","EFSA"],
+ e173:[1,"Aluminium","Colorant métallique, apport d'aluminium.","EFSA"]
+};
+const $=id=>document.getElementById(id);
+let mode='all';try{mode=localStorage.getItem('fva-mode')||'all'}catch(e){}
+document.querySelector(`input[value=${mode}]`).checked=true;
+const look=t=>{let k=t.replace(/^[a-z]{2}:/,'').toLowerCase();if(A[k])return[k,A[k]];const b=k.replace(/(i{1,3}|iv|v|vi)$/,'');if(A[b])return[k,A[b]];const c=k.replace(/[a-z]+$/,'').replace(/^e/,'e');return A[c]?[k,A[c]]:[k,null]};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let busy=false,stream=null,loopId=0;
+async function check(code){
+  code=String(code).replace(/\D/g,'');if(code.length<8||busy)return;busy=true;stopCam();
+  show('wait','…','Recherche du produit','',[],'');
+  try{
+    const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,product_name_fr,brands,additives_tags,ingredients_text,ingredients_text_fr`);
+    const j=await r.json();const p=j.product;
+    if(!j.status||!p){show('nd','?','Produit inconnu',`Code ${code} absent de la base Open Food Facts. Vérifiez l'étiquette.`,[],'');return}
+    const name=[p.product_name_fr||p.product_name,p.brands].filter(Boolean).join(' · ');
+    const hasIng=(p.ingredients_text_fr||p.ingredients_text||'').trim().length>0;
+    const tags=p.additives_tags||[];
+    if(!hasIng&&!tags.length){show('nd','?','Ingrédients non renseignés',name,[],'La liste d\'ingrédients manque dans la base : impossible de juger.');return}
+    const found=tags.map(look).filter(x=>x[1]).sort((a,b)=>b[1][0]-a[1][0]);
+    const other=tags.length-found.length;
+    const abs=found.some(f=>f[1][0]===2);
+    const onlyE471=found.length>0&&found.every(f=>f[1][1]===A.e471[1]);
+    const minor=other?`${other} autre${other>1?'s':''} additif${other>1?'s':''} sans risque connu.`:'';
+    if(abs)show('ko','NON','Additif à éviter absolument',name,found,minor);
+    else if(!found.length)show('ok','OK','Aucun additif à éviter',name,found,minor);
+    else if(onlyE471)show('mid','BOF','Seulement l\'émulsifiant E471',name,found,minor);
+    else if(mode==='all')show('ko','NON','Additif à éviter',name,found,minor);
+    else show('mid','BOF','Additif à éviter, mais pas absolument',name,found,minor);
+  }catch(e){show('nd','?','Pas de connexion',"Impossible de joindre Open Food Facts. Réessayez.",[],'')}
+}
+function show(cls,v,sub,name,found,minor){
+  const R=$('res');R.className=cls;R.hidden=false;$('verdict').textContent=v;$('sub').textContent=sub;$('pname').textContent=name||'';$('minor').textContent=minor||'';
+  $('list').innerHTML=found.map(([k,[lvl,n,why,src]])=>`<button class="add" type="button"><b>${esc('E'+k.slice(1))} · ${esc(n)}</b><small>${lvl===2?'À éviter absolument':'À éviter'} · toucher pour en savoir plus</small><div hidden><p>${esc(why)}</p><div class="src">Source : ${esc(src)}</div></div></button>`).join('');
+  $('next').hidden=cls==='wait';
+}
+$('list').addEventListener('click',e=>{const b=e.target.closest('.add');if(b){const d=b.querySelector('div');d.hidden=!d.hidden}});
+$('again').onclick=()=>{$('res').hidden=true;busy=false;$('code').value='';startCam()};
+$('go').onclick=()=>check($('code').value);
+$('code').addEventListener('keydown',e=>{if(e.key==='Enter')check($('code').value)});
+$('modeBtn').onclick=()=>$('modeBox').hidden=false;
+$('closeMode').onclick=()=>$('modeBox').hidden=true;
+document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=()=>{mode=r.value;try{localStorage.setItem('fva-mode',mode)}catch(e){}});
+
+// Décodeur unique : BarcodeDetector (Android) puis ZXing (iPhone), sur une image réduite, plusieurs tailles et rotations.
+const FMT=['ean_13','ean_8','upc_a','upc_e'];
+let det=null;try{if('BarcodeDetector' in window)det=new BarcodeDetector({formats:FMT})}catch(e){}
+let zx=null;
+function zxReader(){if(zx||!window.ZXing)return zx;const h=new Map();h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E]);h.set(ZXing.DecodeHintType.TRY_HARDER,true);zx=new ZXing.MultiFormatReader();zx.setHints(h);return zx}
+const cv=document.createElement('canvas'),cx=cv.getContext('2d',{willReadFrequently:true});
+async function decodeCanvas(){
+  if(det){try{const c=await det.detect(cv);if(c[0])return c[0].rawValue}catch(e){}}
+  const r=zxReader();if(!r)return '';
+  try{return r.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(cv)))).getText()}catch(e){}
+  try{return r.decode(new ZXing.BinaryBitmap(new ZXing.GlobalHistogramBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(cv)))).getText()}catch(e){}
+  return '';
+}
+function paint(src,sw,sh,width,rot,crop){
+  // crop = [x,y,w,h] en fraction de l'image source
+  const [fx,fy,fw,fh]=crop||[0,0,1,1];const w0=sw*fw,h0=sh*fh,k=Math.min(1,width/w0),w=Math.round(w0*k),h=Math.round(h0*k);
+  if(rot){cv.width=h;cv.height=w;cx.save();cx.translate(h,0);cx.rotate(Math.PI/2)}else{cv.width=w;cv.height=h}
+  cx.drawImage(src,sw*fx,sh*fy,w0,h0,0,0,w,h);if(rot)cx.restore();
+}
+async function decodeImage(src,sw,sh){
+  const tries=[[1000,0],[1600,0],[700,0],[1000,1],[1600,1],[1000,0,[0,.25,1,.5]],[1000,0,[.1,.1,.8,.8]]];
+  for(const [wd,rot,crop] of tries){paint(src,sw,sh,wd,rot,crop);const c=await decodeCanvas();if(c)return c}
+  return '';
+}
+async function startCam(){
+  const v=$('video');
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    v.srcObject=stream;await v.play();$('start').hidden=true;
+    try{const t=stream.getVideoTracks()[0];const cap=t.getCapabilities?.();if(cap?.focusMode?.includes('continuous'))t.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+    const id=++loopId;
+    const tick=async()=>{
+      if(id!==loopId)return;
+      if(v.videoWidth){
+        // la bande du cadre blanc, puis l'image entière une fois sur trois
+        tick.n=(tick.n||0)+1;
+        paint(v,v.videoWidth,v.videoHeight,1000,0,tick.n%3?[0,.3,1,.4]:null);
+        const c=await decodeCanvas();if(c&&id===loopId){check(c);return}
+      }
+      setTimeout(tick,120);
+    };tick();
+  }catch(e){$('start').hidden=false;$('startBtn').hidden=true;$('msg').textContent="La caméra en direct est bloquée ici. Utilisez la photo ou tapez le code.";}
+}
+$('photo').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;$('msg').textContent='Lecture de la photo…';
+  let code='';
+  try{
+    let img;try{img=await createImageBitmap(f,{imageOrientation:'from-image'})}catch(x){img=await createImageBitmap(f)}
+    code=await decodeImage(img,img.width,img.height);
+  }catch(x){}
+  if(code){$('msg').textContent='Ou tapez le code-barres en bas.';check(code)}
+  else $('msg').textContent=window.ZXing||det?"Code-barres illisible. Reprenez la photo à 15-20 cm, bien nette et à plat, ou tapez le code.":"Le lecteur de code-barres n'a pas pu se charger ici. Tapez le code en bas.";
+  e.target.value='';
+};
+function stopCam(){loopId++;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+$('startBtn').onclick=startCam;
+}
+</script>
+</body>
+</html>
